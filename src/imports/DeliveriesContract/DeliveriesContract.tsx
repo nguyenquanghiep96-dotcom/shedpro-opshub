@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router';
+import { NavLink, useNavigate, useLocation } from 'react-router';
 import RoutesContainer from './RoutesContainer';
 import WorkOrdersContainer from './WorkOrdersContainer';
 import CalendarView from './CalendarView';
@@ -2430,34 +2430,19 @@ export function Tab() {
         </div>
         <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-[#5e6578] text-[16px] text-left whitespace-nowrap">Inventory</p>
       </button>
-      <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
-        <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
-          <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 16 16">
-            <g clipPath="url(#clip0_1_1918)" id="Layer_1">
-              <path d={svgPaths.p31c3a00} fill="var(--fill-0, #5E6578)" id="Vector" />
-              <path d={svgPaths.p111c2580} fill="var(--fill-0, #5E6578)" id="Vector_2" />
-              <path d={svgPaths.p3586f780} fill="var(--fill-0, #5E6578)" id="Vector_3" />
-            </g>
-            <defs>
-              <clipPath id="clip0_1_1918">
-                <rect fill="white" height="16" width="16" />
-              </clipPath>
-            </defs>
+      {[
+        { label: 'Builds', to: '/builds', paths: [svgPaths.p31c3a00, svgPaths.p111c2580, svgPaths.p3586f780], viewBox: '0 0 16 16' },
+        { label: 'Transportation', to: '/transportation', paths: [svgPaths.p123b2e00], viewBox: '0 0 16 12' },
+      ].map(({ label, to, paths, viewBox }) => (
+        <NavLink key={to} to={to} className={({ isActive }) =>
+          `flex shrink-0 items-center gap-[10px] rounded-t-[6px] px-[16px] py-[12px] font-sans text-[16px] font-bold leading-[normal] ${isActive ? 'bg-[#2b3b63] text-white' : 'bg-white text-[#5e6578] hover:bg-[#f5f5f5]'}`
+        }>
+          <svg aria-hidden="true" width="16" height="16" viewBox={viewBox} fill="currentColor">
+            {paths.map(path => <path key={path} d={path} />)}
           </svg>
-        </div>
-        <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-[#5e6578] text-[16px] text-left whitespace-nowrap">Builds</p>
-      </button>
-      <button className="bg-[#2b3b63] content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
-        <div aria-hidden className="absolute border-[#2b3b63] border-b-3 border-solid inset-0 pointer-events-none rounded-tl-[6px] rounded-tr-[6px]" />
-        <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
-          <div className="absolute inset-[12.5%_0_15.28%_0]" data-name="Union">
-            <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 15.9993 11.5554">
-              <path d={svgPaths.p123b2e00} fill="var(--fill-0, white)" id="Union" />
-            </svg>
-          </div>
-        </div>
-        <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-white text-[16px] text-left whitespace-nowrap">Transportation</p>
-      </button>
+          {label}
+        </NavLink>
+      ))}
       <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
         <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
           <div className="absolute inset-[0_8.33%_0_0]" data-name="Vector">
@@ -2471,14 +2456,9 @@ export function Tab() {
         </div>
         <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-[#5e6578] text-[16px] text-left whitespace-nowrap">Reports</p>
       </button>
-      <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
-        <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
-          <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 16 16">
-            <path d={svgPaths.p3f31ef00} fill="var(--fill-0, #5E6578)" id="Vector" />
-          </svg>
-        </div>
-        <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-[#5e6578] text-[16px] text-left whitespace-nowrap">Admin</p>
-      </button>
+      <NavLink to="/admin" className={({isActive}) => `flex shrink-0 items-center gap-[10px] rounded-t-[6px] px-[16px] py-[12px] font-sans text-[16px] font-bold leading-[normal] ${isActive?'bg-[#2b3b63] text-white':'bg-white text-[#5e6578] hover:bg-[#f5f5f5]'}`}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d={svgPaths.p3f31ef00} fill="currentColor"/></svg>Admin
+      </NavLink>
       <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
         <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
           <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 16 16">

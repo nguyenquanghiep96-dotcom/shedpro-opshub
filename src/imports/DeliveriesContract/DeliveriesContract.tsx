@@ -1,3 +1,4 @@
+import {useCrew,changeRole} from '../../pages/Builds/workflow';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router';
 import RoutesContainer from './RoutesContainer';
@@ -2281,14 +2282,16 @@ export function Layer5() {
 }
 
 export function Frame10() {
+  const crew=useCrew()
+  const navigate=useNavigate()
+  const menu=React.useRef<HTMLDivElement>(null)
   return (
     <div className="content-stretch flex gap-[10px] items-center relative shrink-0">
-      <div className="content-stretch flex gap-[10px] items-center py-[10px] relative rounded-[6px] shrink-0" data-name="User - Dropdown">
-        <div className="relative shrink-0 size-[40px]" data-name="Avatar">
-          <img alt="" className="absolute block inset-0 max-w-none size-full" height="40" src={imgAvatar} width="40" />
-        </div>
-        <Frame />
-      </div>
+      <button type="button" className="role-trigger" aria-haspopup="true" popoverTarget="profile-role-menu" onClick={e=>{
+        const rect=e.currentTarget.getBoundingClientRect()
+        if(menu.current){menu.current.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-188))+'px';menu.current.style.top=rect.bottom+4+'px'}
+      }}><img src={imgAvatar} alt="" width="40" height="40"/><span>Hiep Nguyen <small>{crew?'Build Crew':'Production'} ▾</small></span></button>
+      <div ref={menu} id="profile-role-menu" popover="auto" className="profile-roles">{['Production','Build Crew'].map((name,i)=><button key={name} aria-pressed={Boolean(i)===crew} onClick={()=>{menu.current?.hidePopover();changeRole(i?'crew':'production');navigate('/builds')}}>{name}{Boolean(i)===crew?' ✓':''}</button>)}</div>
       <div className="content-stretch flex gap-[6px] items-center justify-center overflow-clip px-[10px] py-[8px] relative rounded-[4px] shrink-0" data-name="Button/Filled">
         <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Logout - Outline">
           <Layer5 />
@@ -2385,6 +2388,7 @@ export function Frame5() {
 }
 
 export function Tab() {
+  const crew=useCrew()
   return (
     <div className="content-stretch flex gap-[4px] items-center pt-[10px] relative shrink-0 w-full" data-name="Tab">
       <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
@@ -2443,7 +2447,7 @@ export function Tab() {
           {label}
         </NavLink>
       ))}
-      <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
+      <NavLink to="/reports/production" className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
         <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
           <div className="absolute inset-[0_8.33%_0_0]" data-name="Vector">
             <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 14.6667 16">
@@ -2455,10 +2459,10 @@ export function Tab() {
           </div>
         </div>
         <p className="[word-break:break-word] font-sans font-bold leading-[normal] not-italic relative shrink-0 text-[#5e6578] text-[16px] text-left whitespace-nowrap">Reports</p>
-      </button>
-      <NavLink to="/admin" className={({isActive}) => `flex shrink-0 items-center gap-[10px] rounded-t-[6px] px-[16px] py-[12px] font-sans text-[16px] font-bold leading-[normal] ${isActive?'bg-[#2b3b63] text-white':'bg-white text-[#5e6578] hover:bg-[#f5f5f5]'}`}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d={svgPaths.p3f31ef00} fill="currentColor"/></svg>Admin
       </NavLink>
+      {!crew&&<NavLink to="/admin" className={({isActive}) => `flex shrink-0 items-center gap-[10px] rounded-t-[6px] px-[16px] py-[12px] font-sans text-[16px] font-bold leading-[normal] ${isActive?'bg-[#2b3b63] text-white':'bg-white text-[#5e6578] hover:bg-[#f5f5f5]'}`}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d={svgPaths.p3f31ef00} fill="currentColor"/></svg>Admin
+      </NavLink>}
       <button className="bg-white content-stretch cursor-pointer flex gap-[10px] items-center justify-center px-[16px] py-[12px] relative rounded-tl-[6px] rounded-tr-[6px] shrink-0" data-name="Tab">
         <div className="overflow-clip relative shrink-0 size-[16px]" data-name="Icon / Interface / Notification - Solid">
           <svg className="absolute block inset-0 size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 16 16">

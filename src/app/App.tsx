@@ -14,6 +14,7 @@ export default function App() {
             <Route path="/inventory/:serial" element={<InventoryDetails />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/builds/new" element={<NewBuild />} />
+            <Route path="/reports/production" element={<Builds />} />
             <Route path="/builds" element={<Builds />} />
             <Route path="/transportation/workorders/:id" element={<DeliveriesContract defaultTab="WOView" />} />
             <Route path="/transportation/workorders" element={<DeliveriesContract defaultTab="Contracts" />} />

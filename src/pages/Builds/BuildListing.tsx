@@ -1,55 +1,44 @@
+import ProductionList from './ProductionList'
 import {useState} from 'react'
-import {Link,useNavigate,useSearchParams} from 'react-router'
+import {Link,useLocation,useNavigate,useSearchParams} from 'react-router'
 import {Frame7} from '../../imports/DeliveriesContract/DeliveriesContract'
-import {Btn,Icons,Input} from '../../imports/DeliveriesContract/ui'
-import {directoryIds,displaySerial,readBuild,samples} from './buildDirectory'
+import {Btn,Input} from '../../imports/DeliveriesContract/ui'
+import {directoryIds,displaySerial,readBuild} from './buildDirectory'
 import {inventoryItem,useManufacturers,buildCompany,resolveAssignment} from './settings'
+import {assigned,nextWork,phase,today,useCrew} from './workflow'
 
-const columns=['Serial Number','Current Step','Last Completed Step','Order Note','Dealer','Scheduled For','Customer Contacted','Builder','Base/Trim/Roof Colors']
-const pageSize=5
 export default function BuildListing(){
+  const crew=useCrew(), companies=useManufacturers(), navigate=useNavigate()
   const [params,setParams]=useSearchParams()
-  const companies=useManufacturers()
-  const navigate=useNavigate()
-  const production=params.get('queue')==='production'
-  const [open,setOpen]=useState(false)
-  const [query,setQuery]=useState('')
-  const [sort,setSort]=useState<null|'asc'|'desc'>(null)
-  const [page,setPage]=useState(1)
-  const rows=directoryIds().flatMap(id=>{
-    const sample=samples.find(item=>item.id===id)
-    if(Boolean(sample?.queue)!==production)return []
+  const report=useLocation().pathname==='/reports/production'&&!crew
+  const tabs=crew?['Today','All assigned']:['Backlog','In production','Blocked','Waiting for QC','Finished','Rejected']
+  const requested=params.get('queue')
+  const tab=requested==='production'?'In production':tabs.find(t=>t===requested)??tabs[0]
+  const [query,setQuery]=useState(''),[page,setPage]=useState(1),[search,setSearch]=useState(false)
+  const data=directoryIds().flatMap(id=>{
     const item=inventoryItem(id)
     if(!item)return []
-    const saved=readBuild(id)
-    const build=resolveAssignment(saved,buildCompany(companies,saved,item.manufacturer))
-    if(build.inStock)return []
-    const current=build.steps.find(step=>!step.completed)
-    const last=build.steps.filter(step=>step.completed).sort((a,b)=>b.completed.localeCompare(a.completed)||build.steps.indexOf(b)-build.steps.indexOf(a))[0]
-    const day=current?.scheduled.slice(0,10)
-    const cells=[displaySerial(id),current?.name,last?.name,build.note,item.store,day?new Date(day+'T12:00').toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'}):'', '',build.builder,sample?.colors]
-    return cells.join(' ').toLowerCase().includes(query.trim().toLowerCase())?[{id,cells,current}]:[]
+    const saved=readBuild(id), build=resolveAssignment(saved,buildCompany(companies,saved,item.manufacturer))
+    return [{id,item,build,status:phase(build)}]
   })
-  if(sort)rows.sort((a,b)=>displaySerial(a.id).localeCompare(displaySerial(b.id),undefined,{numeric:true})*(sort==='asc'?1:-1))
-  const pages=Math.max(1,Math.ceil(rows.length/pageSize))
-  const activePage=Math.min(page,pages)
-  return <div className="build-page"><Frame7/><nav className="admin-subtabs" aria-label="Build lists">
-    {['Build Backlog','In Production Queues'].map((name,index)=><button key={name} aria-current={Number(production)===index?'page':undefined} onClick={()=>{setParams(index?{queue:'production'}:{});setPage(1);setQuery('')}}>{name}</button>)}
-    </nav><main className="admin-list-page"><div className="py-[10px] w-full"><div className="bg-white p-[16px] rounded-[10px] flex items-center flex-wrap gap-y-4 w-full border-b border-[#e0e0e0]">
-      <Btn icon={Icons.Add} onClick={()=>navigate('/builds/new')}>Add New</Btn><div className="flex-1"/>
-      <Btn variant="secondary" icon={Icons.Filter} aria-expanded={open} onClick={()=>setOpen(!open)}>Advanced Search</Btn>
-      {open&&<label className="w-full pt-3 text-[14px] text-[#5e6578]">Search builds<Input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Serial number, dealer, step, or order note"/></label>}
-    </div></div><section className="bg-white flex flex-col px-[12px] rounded-[10px] w-full">
-      <div className="flex items-center justify-between flex-wrap gap-y-4 py-[16px] w-full">
-        <div className="flex gap-[10px] items-center pl-[10px]"><h1 className="font-sans font-bold text-[#2b3b63] text-[32px]">{production?'In Production Queues':'Builds'}</h1><span className="bg-[#2b3b63] min-w-[30px] px-[6px] py-[4px] rounded-[6px] font-sans font-bold text-[18px] text-center text-white">{rows.length}</span></div>
-        <div className="flex items-center gap-[10px] font-sans text-[#787e90] text-[14px]">Page {activePage} of {pages}
-          <button className="p-[10px] disabled:opacity-50" disabled={activePage===1} aria-label="Previous page" onClick={()=>setPage(activePage-1)}>❮</button>
-          <button className="p-[10px] disabled:opacity-50" disabled={activePage===pages} aria-label="Next page" onClick={()=>setPage(activePage+1)}>❯</button></div>
-      </div><div className="w-full overflow-x-auto"><table className="admin-table build-directory"><thead><tr>
-        {columns.map((column,i)=>i===0?<th key={column} aria-sort={sort==='asc'?'ascending':sort==='desc'?'descending':'none'}><button onClick={()=>{setSort(sort==='asc'?'desc':'asc');setPage(1)}}>{column} ↕</button></th>:<th key={column}>{column}</th>)}
-      </tr></thead><tbody>{rows.slice((activePage-1)*pageSize,activePage*pageSize).map(({id,cells,current})=>{
-        const target='/builds?'+new URLSearchParams({build:id,...(current?{tab:current.id}:{}),...(production?{queue:'production'}:{})})
-        return <tr key={id} onClick={()=>navigate(target)}>{cells.map((value,i)=><td key={columns[i]}>{i===0?<Link to={target} onClick={e=>e.stopPropagation()}>{value}</Link>:value&&(i===1||i===2)?<span className="directory-step">{value}</span>:value||'—'}</td>)}</tr>
-      })}</tbody></table>{!rows.length&&<p className="text-center py-12 text-[#5e6578]">No builds found.</p>}</div>
-    </section></main></div>
+  const rows=data.filter(({id,item,build,status})=>{
+    if(![displaySerial(id),item.store,build.builder,status,build.note].join(' ').toLowerCase().includes(query.toLowerCase()))return false
+    if(crew)return assigned(build)&&!['Rejected','In stock','QC passed'].includes(status)&&(tab==='All assigned'||build.scheduledDay===today())
+    return tab==='Backlog'?['Requested','Awaiting schedule'].includes(status):tab==='Finished'?['QC passed','In stock'].includes(status):status===tab
+  }).sort((a,b)=>(a.build.scheduledDay||'9999').localeCompare(b.build.scheduledDay||'9999'))
+  const pages=Math.max(1,Math.ceil(rows.length/5)), active=Math.min(page,pages)
+  const dealers=[...new Set(data.filter(r=>r.build.kind!=='stock').map(r=>r.item.store))]
+  const overdue=data.filter(r=>r.build.due&&r.build.due<today()&&!['Rejected','QC passed','In stock'].includes(r.status))
+  if(!report)return <ProductionList/>
+  return <div className="build-page"><Frame7/><main className="admin-list-page">
+    {report?<section className="role-report"><Link to="/builds">← Builds</Link><h1>Production report</h1><h2>Builds by status</h2><dl>{[...new Set(data.map(r=>r.status))].map(s=><div key={s}><dt>{s}</dt><dd>{data.filter(r=>r.status===s).length}</dd></div>)}</dl><h2>Past promised date ({overdue.length})</h2>{overdue.length?overdue.map(r=><p key={r.id}><Link to={'/builds?build='+encodeURIComponent(r.id)}>{displaySerial(r.id)}</Link> · {r.build.due}</p>):<p>No overdue builds.</p>}
+    <h2>Dealer orders</h2><table className="admin-table"><thead><tr><th>Dealer</th><th>Requested</th><th>Completed (QC passed)</th></tr></thead><tbody>{dealers.map(d=>{const orders=data.filter(r=>r.item.store===d&&r.build.kind!=='stock');return <tr key={d}><td>{d}</td><td>{orders.length}</td><td>{orders.filter(r=>['QC passed','In stock'].includes(r.status)).length}</td></tr>})}</tbody></table></section>:<>
+    <nav className="admin-subtabs" aria-label="Build queues">{tabs.map(t=><button key={t} aria-current={t===tab?'page':undefined} onClick={()=>{setParams({queue:t});setPage(1)}}>{t}</button>)}</nav>
+    <section className="role-list"><header><h1>{crew?'My crew’s builds':'Production builds'} <small>{rows.length}</small></h1><div>{!crew&&<><Link to="/reports/production">Production report</Link><Btn onClick={()=>navigate('/builds/new')}>Start stock build</Btn></>}<Btn variant="outline" onClick={()=>{setSearch(!search);setQuery('')}}>Search</Btn></div></header>
+    {search&&<Input aria-label="Search builds" placeholder="Search builds" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/>}
+    <div className="role-scroll"><table className="admin-table"><thead><tr>{['Serial number','Scheduled for','Current step','Status',crew?'Store':'Crew','Promised date'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{rows.slice((active-1)*5,active*5).map(({id,item,build,status})=>{
+      const link='/builds?build='+encodeURIComponent(id)
+      return <tr key={id} onClick={()=>navigate(link)}><td><Link to={link}>{displaySerial(id)}</Link></td><td>{build.scheduledDay||'Unscheduled'}</td><td>{status==='Requested'?'Approve Build':nextWork(build)?.name??'Inspection'}</td><td>{status}</td><td>{crew?item.store:build.builder||'Unassigned'}</td><td>{build.due||'—'}</td></tr>})}</tbody></table></div>
+    {!rows.length&&<p>No builds in this queue.</p>}{pages>1&&<footer><button disabled={active===1} onClick={()=>setPage(active-1)}>Previous</button> {active} / {pages} <button disabled={active===pages} onClick={()=>setPage(active+1)}>Next</button></footer>}</section></>}
+  </main></div>
 }

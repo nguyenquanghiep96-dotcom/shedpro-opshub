@@ -1,14 +1,30 @@
 import {useState,useEffect} from 'react'
-import {initialBuild, newStep, type Build, type InspectionItem, type Finding} from './model'
+import {hasLegacySampleSteps,productionSteps,initialBuild, newStep, type Build, type InspectionItem, type Finding} from './model'
 import {samples} from './buildDirectory'
-import {inventory} from './inventory'
+import {inventory,demoModels} from './inventory'
 
 export type Builder = {id:string, first:string, last:string, abbreviation:string, active:boolean}
-export type Template = {id:string, name:string, active?:boolean, steps:{id:string, name:string, notify:boolean, description?:string, conditional?:boolean}[], checks:string[], hiddenChecks?:string[]}
+export type Template = {id:string, name:string, exampleVersion?:number, active?:boolean, productLines?:string[], steps:{id:string, name:string, notify:boolean, description?:string, conditional?:boolean}[], checks:string[], hiddenChecks?:string[]}
 export type Manufacturer = {
   id:string, name:string, builders:Builder[], checks:InspectionItem[], templates:Template[], defaultId:string
 }
 
+export const productLines=['Barn','Classic Cottage','Cabin','Lean-To']
+export const allProducts='All Products'
+export function assignedLines(t:Template){
+  return t.productLines??(t.active===false?[]:[allProducts])
+}
+export function matchingTemplates(company:Manufacturer,line:string){
+  return company.templates.filter(t=>{
+    const lines=assignedLines(t)
+    return t.steps.length&&(lines.includes(allProducts)||lines.includes(line))
+  })
+}
+export function preferredTemplate(matches:Template[],line:string,defaultId:string){
+  const specific=matches.filter(t=>assignedLines(t).includes(line))
+  const pool=specific.length?specific:matches
+  return pool.find(t=>t.id===defaultId)??(pool.length===1?pool[0]:undefined)
+}
 export const sampleChecks:InspectionItem[] = [
   {id:'layout', name:'Dimensions and opening placement', maxPoints:0},
   {id:'openings', name:'Door and window operation', maxPoints:3, scoringGuide:'1 · Minor adjustment. 2 · Repair required. 3 · Replacement required.'},
@@ -16,19 +32,37 @@ export const sampleChecks:InspectionItem[] = [
 ]
 export function manufacturer(id:string, name:string):Manufacturer {
   return {id,name,builders:[], checks:[],defaultId:'standard',
-    templates:[{id:'standard',name:'Standard build',steps:initialBuild.steps.map(({id,name,notify})=>({id,name,notify})),checks:[]}]}
+    templates:[{id:'standard',name:'Standard build',exampleVersion:2,steps:productionSteps().map(({id,name,notify})=>({id,name,notify})),checks:[]}]}
 }
 const key='opshub.manufacturer-settings.v1'
 export function readManufacturers():Manufacturer[] {
   const saved=localStorage.getItem(key)
-  if(saved)return includeQueueManufacturer(JSON.parse(saved))
+  if(saved){
+    const list:Manufacturer[]=JSON.parse(saved)
+    let changed=false
+    for(const company of list){
+      const standard=company.templates.find(t=>t.id==='standard'&&t.name==='Standard build')
+      if(standard){standard.name='ShedPro Template';changed=true;if(!company.templates.some(t=>t.id==='barns'))company.templates.push({...structuredClone(standard),id:'barns',name:'Barns',productLines:['Barn']})}
+
+      for(const template of company.templates){
+        if(template.exampleVersion||!(template.id==='standard'||template.name==='ShedPro Template'||template.name==='Barns'))continue
+        if(hasLegacySampleSteps(template.steps)){
+          template.steps=productionSteps().map(step=>template.steps.find(old=>old.id===step.id)??step)
+        }
+        template.exampleVersion=2
+        changed=true
+      }
+    }
+    if(changed)localStorage.setItem(key,JSON.stringify(list))
+    return includeQueueManufacturer(list)
+  }
   return includeQueueManufacturer(Object.values(inventory).map((item,i)=>{
     const m=manufacturer(['five-star','hometown','rose'][i],item.manufacturer)
     m.checks=structuredClone(sampleChecks)
     m.templates[0].checks=m.checks.map(c=>c.id)
-    if(m.id==='five-star'){
+    if(m.templates[0].id==='standard'){
       m.templates[0].name='ShedPro Template'
-      m.templates.push({...structuredClone(m.templates[0]),id:'barns',name:'Barns',active:false})
+      m.templates.push({...structuredClone(m.templates[0]),id:'barns',name:'Barns',productLines:['Barn']})
     }
     const [first,last]=i===2?['Rose','Builder']:['Kris','Zimmerman']
     m.builders.push({id:'first',first,last,abbreviation:first[0]+last[0],active:true})
@@ -87,7 +121,7 @@ export const buildKey=(serial:string)=>'opshub.builds.'+serial+'.inline'
 export function inventoryItem(serial:string){
   if(Object.hasOwn(inventory,serial))return inventory[serial as keyof typeof inventory]
   const row=samples.find(row=>row.id===serial)
-  if(row)return {manufacturer:row.manufacturer,store:row.store,style:''}
+  if(row)return {manufacturer:row.manufacturer,store:row.store,style:demoModels[serial]?.style??''}
   const saved=localStorage.getItem(buildKey(serial))
   return saved?(JSON.parse(saved) as Build).item:undefined
 }

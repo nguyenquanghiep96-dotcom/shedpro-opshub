@@ -12,6 +12,9 @@ export type Finding = InspectionItem & {
 }
 
 export type Step = {
+  skipped?:boolean
+  started?: string
+  blocked?: string
   description?: string
   conditional?: boolean
   findings?: Finding[]
@@ -33,6 +36,11 @@ export function newStep(id: string, name: string): Step {
   return { id, name, scheduled: '', completed: '', by: '', note: '', notify: false }
 }
 
+export function productionSteps(){
+  return [newStep('approval','Approve Build'),newStep('floor','Floor'),newStep('wall','Wall'),
+    newStep('roof','Roof'),newStep('openings','Doors & Windows'),newStep('inspection','Inspection')]
+}
+
 export const initialBuild = {
   due: '', note: 'Amy Pantoga', builder: '', defects: 0, inStock: false,
   steps: [
@@ -43,9 +51,19 @@ export const initialBuild = {
   ],
 }
 
+export function hasLegacySampleSteps(steps:{id:string,name:string}[]){
+  return steps.length===initialBuild.steps.length&&initialBuild.steps.every(old=>steps.some(s=>s.id===old.id&&s.name===old.name))
+}
+
 export type Build = typeof initialBuild & {
+  scheduleNote?:string
+  scheduledDay?:string
+  rejected?:boolean
+  kind?:"stock"|"order"
+  archivedSteps?:Step[]
   sourceTemplateId?: string
   sourceTemplate?: string
+  productLine?: string
   manufacturerId?: string
   builderId?: string
   item?: {manufacturer: string, store: string, style: string}

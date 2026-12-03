@@ -3,7 +3,7 @@ import {Link,useSearchParams} from 'react-router'
 import {Plus,Copy,Pencil,Trash2} from 'lucide-react'
 import {Frame7} from '../../imports/DeliveriesContract/DeliveriesContract'
 import {Btn,Input,Select,Textarea,Icons} from '../../imports/DeliveriesContract/ui'
-import {readManufacturers,saveManufacturer,manufacturer,type Manufacturer,type Builder,type Template} from './settings'
+import {assignedLines,readManufacturers,saveManufacturer,manufacturer,type Manufacturer,type Builder,type Template} from './settings'
 import type {InspectionItem} from './model'
 import TemplateEditor from './TemplateEditor'
 import ManufacturerDetails, {ManufacturerNav} from './ManufacturerDetails'
@@ -71,24 +71,16 @@ function Settings({m,tab,save}:{m:Manufacturer,tab:string,save:(m:Manufacturer)=
       save({...m,checks:m.checks.some(c=>c.id===entry.id)?m.checks.map(c=>c.id===entry.id?entry:c):[...m.checks,entry]});setCheck(null)
     }
   }
-  const activeTemplates=m.templates.filter(t=>t.active!==false)
-  function toggleTemplate(t:Template){
-    const active=t.active===false
-    if(!active&&activeTemplates.length===1){window.alert('Keep at least one template active.');return}
-    const templates=m.templates.map(item=>item.id===t.id?{...item,active}:item)
-    const defaultId=!active&&m.defaultId===t.id?templates.find(item=>item.active!==false)!.id:m.defaultId
-    save({...m,templates,defaultId})
-  }
   function removeTemplate(t:Template){
-    if(t.active!==false&&activeTemplates.length===1){window.alert('Keep at least one template active.');return}
+    if(m.templates.length===1){window.alert('Keep at least one template.');return}
     if(!window.confirm('Remove '+t.name+'? Existing builds keep their steps.'))return
     const templates=m.templates.filter(item=>item.id!==t.id)
-    save({...m,templates,defaultId:m.defaultId===t.id?templates.find(item=>item.active!==false)!.id:m.defaultId})
+    save({...m,templates,defaultId:m.defaultId===t.id?templates[0].id:m.defaultId})
   }
   return <section className="settings-table-card">
     {tab==='templates'?<><div className="settings-heading"><div><h1>Templates</h1><span className="settings-count">{m.templates.length}</span></div><div className="config-actions"><Btn icon={<Plus size={15}/>} onClick={()=>setTemplate({...manufacturer('', '').templates[0],id:crypto.randomUUID(),name:''})}>Add Template</Btn></div></div>
-      <div className="settings-scroll"><table className="admin-table settings-table templates-table"><colgroup><col/><col style={{width:"14%"}}/><col style={{width:"16%"}}/><col style={{width:205}}/></colgroup><thead><tr><th>Template Name</th><th>Steps</th><th>Active</th><th className="template-actions-head">Actions</th></tr></thead><tbody>
-      {m.templates.map(t=><tr key={t.id}><td><strong>{t.name}</strong>{t.id===m.defaultId&&<span className="step-pill complete settings-default">Default</span>}</td><td>{t.steps.length}</td><td><label className="settings-switch"><input type="checkbox" role="switch" aria-label={'Active '+t.name} checked={t.active!==false} onChange={()=>toggleTemplate(t)}/><span/></label></td><td><div className="settings-actions template-actions">{t.id!==m.defaultId&&t.active!==false&&<button className="set-default" onClick={()=>save({...m,defaultId:t.id})}>Set default</button>}<button aria-label={'Duplicate '+t.name} title="Duplicate" onClick={()=>setTemplate({...structuredClone(t),active:true,id:crypto.randomUUID(),name:t.name+' copy'})}><Copy size={17}/></button><button aria-label={'Edit '+t.name} title="Edit" onClick={()=>setTemplate(t)}><Pencil size={17}/></button><button className="remove" aria-label={'Remove '+t.name} title="Remove" onClick={()=>removeTemplate(t)}><Trash2 size={17}/></button></div></td></tr>)}</tbody></table></div></>:
+      <div className="settings-scroll"><table className="admin-table settings-table templates-table"><colgroup><col/><col style={{width:"14%"}}/><col style={{width:"29%"}}/><col style={{width:205}}/></colgroup><thead><tr><th>Template Name</th><th>Steps</th><th>Apply to</th><th className="template-actions-head">Actions</th></tr></thead><tbody>
+      {m.templates.map(t=><tr key={t.id} onClick={e=>{if(!(e.target as Element).closest('button'))setTemplate(t)}}><td><button className="template-name-link" onClick={()=>setTemplate(t)}>{t.name}</button>{t.id===m.defaultId&&<span className="step-pill complete settings-default">Default</span>}{t.id!==m.defaultId&&assignedLines(t).length>0&&<button className="set-default" onClick={()=>save({...m,defaultId:t.id})}>Set default</button>}</td><td>{t.steps.length}</td><td>{assignedLines(t).length?assignedLines(t).map(line=><span key={line} className="template-line-tag">{line}</span>):'Unassigned'}</td><td><div className="settings-actions template-actions"><button aria-label={'Duplicate '+t.name} title="Duplicate" onClick={()=>setTemplate({...structuredClone(t),productLines:[...assignedLines(t)],id:crypto.randomUUID(),name:t.name+' copy'})}><Copy size={17}/></button><button aria-label={'Edit '+t.name} title="Edit" onClick={()=>setTemplate(t)}><Pencil size={17}/></button><button className="remove" aria-label={'Remove '+t.name} title="Remove" onClick={()=>removeTemplate(t)}><Trash2 size={17}/></button></div></td></tr>)}</tbody></table></div></>:
     tab==='builders'?<><div className="settings-heading"><div><h1>Builders</h1><span className="settings-count">{m.builders.length}</span></div><Btn icon={<Plus size={15}/>} onClick={()=>setBuilder({id:crypto.randomUUID(),first:'',last:'',abbreviation:'',active:true})}>Add Builder</Btn></div>
       <div className="settings-scroll"><table className="admin-table settings-table"><thead><tr><th>First Name</th><th>Last Name</th><th>Abbreviation</th><th>Active</th><th>Actions</th></tr></thead><tbody>
       {m.builders.map(b=><tr key={b.id}><td>{b.first}</td><td>{b.last}</td><td>{b.abbreviation||'—'}</td><td><label className="settings-switch"><input type="checkbox" role="switch" aria-label={'Active '+b.first+' '+b.last} checked={b.active} onChange={()=>save({...m,builders:m.builders.map(item=>item.id===b.id?{...item,active:!item.active}:item)})}/><span/></label></td><td><div className="settings-actions"><button onClick={()=>setBuilder({...b})}>Edit</button><button className="remove" onClick={()=>{if(window.confirm('Remove '+b.first+' '+b.last+'? Existing assignments remain on builds.'))save({...m,builders:m.builders.filter(item=>item.id!==b.id)})}}>Remove</button></div></td></tr>)}</tbody></table></div>{!m.builders.length&&<p className="settings-empty">No builders added yet.</p>}</>:

@@ -12,7 +12,7 @@ export default function Sidebar({steps,active,select,change,template=false,onAdd
     next.splice(to,0,next.splice(from,1)[0])
     change(next)
   }
-  return <aside className="step-list"><div className="aside-head"><h3>{template?'Build steps':'Step list'}</h3>{!template&&<button aria-pressed={edit} disabled={suspended} onClick={()=>setEdit(!edit)}>{edit?'Done':<><Pencil size={13}/> Edit</>}</button>}</div>
+  return <aside className="step-list"><div className="aside-head"><h3>{template?'Build Steps Overview':'Step list'}</h3>{!template&&<button aria-pressed={edit} disabled={suspended} onClick={()=>setEdit(!edit)}>{edit?'Done':<><Pencil size={13}/> Edit</>}</button>}</div>
     <ol className="build-tracker">{steps.map((s,i)=><li key={s.id} draggable={edit&&!suspended} className={[drag===s.id?'dragging':'',edit&&onRemove?'managed-step':''].join(' ')}
       onDragStart={e=>{setDrag(s.id);e.dataTransfer.setData('text/plain',s.id)}} onDragEnd={()=>setDrag('')}
       onDragOver={e=>{if(edit)e.preventDefault()}} onDrop={e=>{e.preventDefault();if(edit)move(e.dataTransfer.getData('text/plain'),i);setDrag('')}}>

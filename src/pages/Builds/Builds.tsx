@@ -1,13 +1,14 @@
+import {useCrew,phase,crewStep,nextWork} from './workflow'
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useSearchParams} from 'react-router'
-import {Printer,PackageCheck} from 'lucide-react'
+import {Printer,PackageCheck,GripVertical,Trash2,ChevronDown,Pencil,ArrowLeft,RotateCw} from 'lucide-react'
 import {Frame7} from '../../imports/DeliveriesContract/DeliveriesContract'
 import {Btn,Input,Select,Textarea} from '../../imports/DeliveriesContract/ui'
-import {isRemovalLocked,newStep,localTime,stepTime,type Build,type Step,type InspectionItem} from './model'
-import Sidebar from './Sidebar'
+import {localTime,stepTime,type Build,type Step,type InspectionItem} from './model'
+import {buildingSheet} from './inventory'
 import Worksheet from './Worksheet'
 import Inspection from './Inspection'
-import {inventoryItem,useManufacturers,buildCompany,resolveAssignment,findings,applyTemplate} from './settings'
+import {matchingTemplates,inventoryItem,useManufacturers,buildCompany,resolveAssignment,findings,applyTemplate} from './settings'
 import './builds.css'
 
 const user='Hiep Nguyen'
@@ -43,25 +44,38 @@ function BuildDetails({serial}:{serial:string}){
   })
   const company=buildCompany(list,stored,item.manufacturer)
   const build=resolveAssignment(stored,company)
-  const templates=company?.templates.filter(t=>t.steps.length)??[]
+  const templates=company?(build.productLine?matchingTemplates(company,build.productLine):company.templates):[]
   const [templateChoice,setChoice]=useState('')
-  const choice=templates.find(t=>t.id===templateChoice&&t.active!==false)
+  const choice=templates.find(t=>t.id===templateChoice)
   const preview=company&&choice?applyTemplate(build,company,choice):null
   const removed=preview?build.steps.filter(s=>!preview.steps.some(next=>next.id===s.id)):[]
   const builders=company?.builders.filter(b=>b.active)??[]
   const selectedBuilder=build.builderId??builders.find(b=>b.first+' '+b.last===build.builder)?.id??(build.builder?'previous':'')
-  const step=build.steps.find(s=>s.id===params.get('tab')) ?? build.steps.find(s=>s.id==='approval') ?? build.steps[0]
-  const [draft,setDraft]=useState<Step|null>(null)
-  const visibleSteps=[...build.steps]
-  if(draft){
-    const inspection=visibleSteps.findIndex(s=>s.id==='inspection')
-    visibleSteps.splice(inspection<0?visibleSteps.length:inspection,0,draft)
+  const [rescheduling,setRescheduling]=useState(false)
+  const [scheduleDirty,setScheduleDirty]=useState(false)
+  const [dragTarget,setDragTarget]=useState('')
+  const descriptions:Record<string,string>={approval:'Review the order and approve the build for production.',floor:'Skids, joists and floor decking, squared and nailed off.',wall:'Frame and sheath the walls according to the floor plan.',roof:'Install rafters, decking and roofing.',openings:'Fit doors and windows and check their operation.',inspection:'Review the checklist and record the QC result.'}
+  const [editing,setEditing]=useState(false)
+  function move(index:number,delta:number){
+    const steps=[...build.steps]
+    steps.splice(index+delta,0,steps.splice(index,1)[0])
+    setBuild({...build,steps})
   }
-  const visibleStep=draft??step
+  const crew=useCrew()
+  const status=phase(build)
+  const work=nextWork(build)
+  const current=build.steps.find(s=>s.id==='approval'&&!s.completed)??work??build.steps.find(s=>!s.completed)
+  const [rework,setRework]=useState(false)
+  const canInspect=!build.inStock&&!build.rejected
+  const step=build.steps.find(s=>s.id===params.get('tab'))??current??build.steps[0]
+  const expanded=params.get('tab')!=='closed'
+  const sheet=buildingSheet(serial,item.style)
+  const productionStep=['floor','wall','roof','openings'].includes(step?.id)
   const rows=step?.findings??[]
-  const pending=rows.some(r=>r.result==='pending'||(r.result==='defects'&&r.count<1))
+  const pending=rows.some(r=>r.result!=='clear')
   const worksheet=params.get('view')==='worksheet'
   function navigate(id:string,preview=false){
+    setRework(false)
     const next=new URLSearchParams(params)
     if(id)next.set('tab',id);else next.delete('tab')
     if(preview)next.set('view','worksheet');else next.delete('view')
@@ -70,15 +84,8 @@ function BuildDetails({serial}:{serial:string}){
   useEffect(()=>{try{localStorage.setItem('opshub.builds.'+serial+'.inline',JSON.stringify(build))}catch{setNotice('Browser storage unavailable')}},[stored,list,serial])
   useEffect(()=>{if(notice){const timer=setTimeout(()=>setNotice(''),2600);return ()=>clearTimeout(timer)}},[notice])
   function update(patch:Partial<Step>, fields:Partial<Build>={}){
+    if(patch.completed&&!step.completed)navigate('closed')
     setBuild(prev=>({...prev,...fields,steps:prev.steps.map(s=>s.id===step.id?{...s,...patch}:s)}))
-  }
-  function removeStep(target:Step){
-    if(isRemovalLocked(target)||!window.confirm('Remove '+target.name+' and its step record from this build?'))return
-    const index=build.steps.findIndex(s=>s.id===target.id)
-    const steps=build.steps.filter(s=>s.id!==target.id)
-    setBuild(prev=>({...prev,steps}))
-    if(step?.id===target.id)navigate(steps[Math.min(index,steps.length-1)]?.id??'')
-    setNotice('Step removed')
   }
   function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
@@ -93,49 +100,80 @@ function BuildDetails({serial}:{serial:string}){
         update({completed,by:name},{builder:name,builderId:assignment?.id??build.builderId})
         break
       }
-      case 'inspection':if(pending)return;update({completed,by:field('by')},{defects:rows.reduce((n,r)=>n+r.count,0)});break
-      default:update({scheduled:field('scheduled'),completed:field('completed'),by:field('by'),note:field('note')})
+      case 'inspection':if(pending||!canInspect)return;update({completed,by:field('by'),findings:rows},{defects:rows.reduce((n,r)=>n+r.count,0)});break
+      default:update({scheduled:field('scheduled'),completed:productionStep?completed:field('completed')||completed,by:field('by'),note:field('note')})
     }
-    setNotice(step.name+' saved')
+    navigate('closed');setNotice(step.name+' saved')
   }
   if(worksheet)return <div className="build-page"><Frame7/><Worksheet serial={serial} build={build} close={()=>navigate(step?.id??'')}/></div>
+  const specs=Object.fromEntries(sheet.specs)
   return <div className="build-page"><Frame7/><main className="build-main">
-    <section className="build-summary"><div><span><small>Serial #</small><strong><Link className="inventory-link" to={'/inventory/'+serial} state={{from:location.pathname+location.search}}>{displaySerial(serial)} ↗</Link></strong></span></div>
-      <div><span><small>Manufacturer</small><strong>{company?.name??item.manufacturer}</strong></span></div><div><span><small>Store</small><strong>{item.store}</strong></span></div></section>
-    <header className="details-title"><h1>Build Steps</h1><div className="details-actions">
-      <Btn type="button" className="worksheet-button" icon={<Printer size={16}/>}>Builder Worksheet</Btn>
-      <Btn type="button" variant="primary" icon={<PackageCheck size={16}/>}>Move to In-Stock</Btn></div></header>
-    <div className="step-workspace"><div className="workflow-rail"><div className="build-template-control"><label htmlFor="build-template">Build template</label><Select id="build-template" value={templateChoice} disabled={!!draft||build.inStock||!templates.length} onChange={e=>setChoice(e.target.value)}>
-      <option value="" disabled hidden>{build.sourceTemplate||'Custom workflow'}</option>{templates.map(t=><option key={t.id} value={t.id} disabled={t.active===false}>{t.name}{t.active===false?' (inactive)':''}</option>)}</Select>
-      {choice&&preview&&<div className="template-change-preview"><ol>{preview.steps.map(s=><li key={s.id}>{s.name}</li>)}</ol>{removed.length>0&&<p>Unstarted steps to remove: {removed.map(s=>s.name).join(', ')}</p>}
-        <div className="config-actions"><Btn size="sm" onClick={()=>{setBuild(preview);setChoice('');navigate(preview.steps.find(s=>s.id===step?.id)?.id??preview.steps[0].id);setNotice('Template applied')}}>Apply</Btn><Btn size="sm" variant="outline" onClick={()=>setChoice('')}>Cancel</Btn></div></div>}</div>
-      <Sidebar steps={visibleSteps} active={visibleStep?.id??''} onRemove={removeStep} suspended={!!draft} onAdd={()=>{setChoice('');setDraft(newStep(crypto.randomUUID(),''))}} select={id=>navigate(id)} change={steps=>setBuild(prev=>({...prev,steps}))}/></div>
-      {!visibleStep?<section className="build-card"><h2>No build steps</h2><p>Use Add Step in edit mode to add the first step.</p></section>:<section className="build-card"><header className="detail-step-head"><h2 className={'step-editor-title'+(visibleStep.completed?' is-complete':'')}><span className="tracker-circle">{visibleSteps.findIndex(s=>s.id===visibleStep.id)+1}</span>{visibleStep.name||'New Step'}</h2>{!draft&&<div className="step-meta">
-        {step.completed&&<time dateTime={step.completed}>{stepTime(step.completed)}</time>}
-        <span className={'step-pill'+(step.completed?' complete':'')}>{step.completed?'Completed':'Incomplete'}</span>
-        {step.completed&&<Btn variant="outline" size="sm" icon={<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 6v3l4-4-4-4v3a8 8 0 0 0-6.93 12l1.46-1.46A6 6 0 0 1 12 6Zm6.93 2-1.46 1.46A6 6 0 0 1 12 18v-3l-4 4 4 4v-3a8 8 0 0 0 6.93-12Z"/></svg>} onClick={()=>{if(window.confirm('Revert '+step.name+' to Incomplete? This clears its completion date and name.')){update({completed:'',by:''});setNotice('Step reopened')}}}>Revert</Btn>}</div>}</header>
-      {draft?<form className="detail-fields" onSubmit={e=>{
+    <section className="build-overview" aria-label="Building summary">
+      <div>
+        <div className="serial-heading"><Link aria-label="Back to builds" to={'/builds?'+new URLSearchParams({queue:params.get('queue')||'Build Backlog'})}><ArrowLeft size={18}/></Link><h1>Serial # <Link to={'/inventory/'+serial} state={{from:location.pathname+location.search}}>{displaySerial(serial)}</Link></h1><span className="step-pill build-phase" data-phase={status} role="status"><span className="sr-only">Build status: </span>{status}</span></div>
+        <p className="build-product">{sheet.style==='Not recorded'?'Storage Building':sheet.style}{specs.Dimensions && ' · '+specs.Dimensions}</p>
+      </div>
+      <div className="details-actions">{!crew&&<Btn disabled={build.inStock} onClick={()=>setBuild({...build,inStock:true})} icon={<PackageCheck size={16}/>}>Move to In-Stock</Btn>}<Btn className="worksheet-button" icon={<Printer size={16}/>} onClick={()=>navigate(step?.id??'',true)}>Builder Worksheet</Btn></div>
+    </section>
+    <div className="builder-workspace production-workspace"><aside className="build-controls role-controls">
+<dl className="schedule-building"><div><dt>Product Type</dt><dd>{specs['Product type'] || 'Not recorded'}</dd></div>
+        <div><dt>Manufacturer (Brand)</dt><dd>{company?.name || item.manufacturer || 'Ngan Le MFR - 3D Config'}</dd></div></dl>
+<h2>Schedule</h2>
+      {(crew||!rescheduling)?<><dl className="schedule-summary">{[['Build date',build.scheduledDay],['Builder',build.builder],['Promised date',build.due],['Build Notes',build.scheduleNote]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'—'}</dd></div>)}</dl>{!crew&&<Btn variant="outline" onClick={()=>setRescheduling(true)}>Reschedule</Btn>}</>:
+      <form className="crew-task" onChange={e=>{
+        const data=new FormData(e.currentTarget)
+        setScheduleDirty(data.get('crew')!==selectedBuilder||data.get('schedule')!==(build.scheduledDay??'')||data.get('promised')!==build.due||data.get('notes')!==(build.scheduleNote??''))
+      }} key={serial+build.builderId+build.scheduledDay} onSubmit={e=>{
         e.preventDefault()
-        if(!draft.name.trim())return
-        setBuild(prev=>({...prev,steps:visibleSteps.map(s=>s.id===draft.id?{...draft,name:draft.name.trim()}:s)}))
-        setDraft(null)
-        navigate(draft.id)
-        setNotice('Step added')
-      }}>
-        <label className="full-width">Step Name<Input autoFocus required placeholder="Enter step name" value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-        <label className="full-width">Description<Textarea rows={3} value={draft.description??''} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
-        <div className="full-width build-end"><Btn type="button" variant="outline" onClick={()=>setDraft(null)}>Cancel</Btn><Btn disabled={!draft.name.trim()}>Save Step</Btn></div>
-      </form>:<>{step.description&&<p className="step-description">{step.description}</p>}
+        const data=new FormData(e.currentTarget), builder=builders.find(b=>b.id===data.get('crew'))
+        setBuild({...build,builderId:builder?.id??build.builderId,builder:builder?builder.first+' '+builder.last:build.builder,scheduledDay:String(data.get('schedule')),scheduleNote:String(data.get('notes')),due:String(data.get('promised'))})
+        setScheduleDirty(false);setRescheduling(false);setNotice('Schedule saved')
+      }}><label>Build date<Input type="date" name="schedule" defaultValue={build.scheduledDay}/></label><label>Builder<Select name="crew" defaultValue={selectedBuilder}><option value="">Select crew</option>{builders.map(b=><option key={b.id} value={b.id}>{b.first} {b.last}</option>)}</Select></label><label>Promised date<Input type="date" name="promised" defaultValue={build.due}/></label><label>Build Notes<Textarea name="notes" rows={2} defaultValue={build.scheduleNote}/></label><Btn variant={scheduleDirty?"primary":"outline"} disabled={!scheduleDirty}>Save schedule</Btn><Btn type="button" variant="outline" onClick={()=>{setScheduleDirty(false);setRescheduling(false)}}>Cancel</Btn></form>}
+
+      </aside>
+      <div className="builder-steps"><header className="steps-edit"><h2 id="build-steps-heading">Build Steps</h2>{!crew&&<div className="step-template-picker"><label htmlFor="build-template">Template</label><Select aria-label="Build template" id="build-template" value={templateChoice} disabled={build.inStock||build.rejected||!templates.length} onChange={e=>setChoice(e.target.value)}>
+      <option value="" disabled hidden>{build.sourceTemplate||'Custom workflow'}</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</Select></div>}{!crew&&!build.inStock&&<button className="step-secondary" aria-label={editing?'Finish editing steps':'Edit build steps'} onClick={()=>setEditing(!editing)}>{editing?'Done':<><Pencil size={16}/> Edit Steps</>}</button>}</header>{!crew&&choice&&preview&&<div className="template-change-preview"><ol>{preview.steps.map(s=><li key={s.id}>{s.name}</li>)}</ol>{removed.length>0&&<p>Unstarted steps to remove: {removed.map(s=>s.name).join(', ')}</p>}
+        <div className="config-actions"><Btn size="sm" onClick={()=>{setBuild(preview);setChoice('');navigate(preview.steps.find(s=>s.id===step?.id)?.id??preview.steps[0].id);setNotice('Template applied')}}>Apply</Btn><Btn size="sm" variant="outline" onClick={()=>setChoice('')}>Cancel</Btn></div></div>}{!build.steps.length&&<p>No steps assigned.</p>}{build.steps.filter(s=>!crew||s.id!=='inspection').map((entry,index)=>{
+        const open=expanded&&entry.id===step?.id
+        const stepStatus=entry.skipped?'Skipped':entry.completed?'Completed':entry.blocked?'Blocked':entry.started?'Working on':'To do'
+        return <section key={entry.id} draggable={editing&&!crew} onDragStart={e=>{e.dataTransfer.setData('application/x-build-step',entry.id);e.dataTransfer.effectAllowed='move'}} onDragEnd={()=>setDragTarget('')} onDragOver={e=>{if(editing){e.preventDefault();setDragTarget(entry.id)}}} onDrop={e=>{
+          if(!editing)return
+          e.preventDefault()
+          const from=build.steps.findIndex(s=>s.id===e.dataTransfer.getData('application/x-build-step'))
+          if(from>=0&&from!==index)move(from,index-from)
+        }} className={'builder-step'+(editing&&dragTarget===entry.id?' drag-target':'')+(open?' open':'')}><div className="step-row-tools">{editing&&!crew&&<button className="step-tool drag-grip" draggable aria-label={'Reorder '+entry.name} title="Drag to reorder, or use ↑ and ↓" onKeyDown={e=>{const d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(d&&build.steps[index+d]){e.preventDefault();move(index,d)}}} onDragStart={e=>{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-build-step',entry.id)}}><GripVertical size={18}/></button>}<h3><button type="button" aria-expanded={open} onClick={()=>navigate(open?'closed':entry.id)}>
+          <span className={'step-index '+(entry.completed?'done-index':'')}>{index+1}</span><span className="step-caption">{entry.name}{entry.completed&&<small>{stepTime(entry.completed)} · {entry.by||'Name not recorded'}</small>}</span>
+          <span className={'step-pill '+(entry.skipped?'skipped':entry.completed?'complete':entry.id===current?.id?'working':'')}>{stepStatus}</span><ChevronDown size={18}/></button></h3>{editing&&!crew&&<button className="step-tool" aria-label={"Remove "+entry.name} disabled={entry.conditional||['approval','inspection'].includes(entry.id)} onClick={()=>{if(window.confirm('Remove '+entry.name+'?'))setBuild({...build,archivedSteps:[...(build.archivedSteps??[]),entry],steps:build.steps.filter(s=>s.id!==entry.id)})}}><Trash2 size={17}/></button>}</div>
+          {open&&<div className="accordion-form"><div className="step-description"><p>{entry.description||descriptions[entry.id]||entry.name}</p>
+          {entry.completed&&!build.inStock&&<Btn className="step-revert" variant="outline" size="sm" icon={<RotateCw size={16}/>} onClick={()=>{navigate(entry.id);setBuild({...build,steps:build.steps.map(s=>s.id===entry.id?{...s,completed:'',started:'',blocked:'',skipped:false,by:''}:s)})}}>Revert</Btn>}</div>
+
+      {entry.blocked&&<p>Blocked · {entry.blocked} <Btn variant="outline" onClick={()=>update({blocked:''})}>Clear blocker</Btn></p>}
+      {entry.completed?<div className="step-read">
+        {entry.id==='approval'&&<p>Due on: {build.due||'Not set'}</p>}
+        {entry.completed&&<p>Completed by {entry.by||'Unknown'}</p>}
+        {['builder','inspection'].includes(entry.id)&&<p>Builder: {build.builder||'Unassigned'}</p>}
+        {entry.id==='inspection'&&<Inspection rows={rows} locked={!!entry.completed||!canInspect} onChange={findings=>update({findings})}/>}
+        {entry.id!=='inspection'&&<p>Notes: {entry.note||'—'}</p>}
+
+      </div>:<>
+      <fieldset disabled={build.inStock||build.rejected}>
       <form key={step.id+'-'+step.completed} className="detail-fields" onSubmit={save}>
         {step.id==='approval'?<><label>Due On<Input type="date" name="due" defaultValue={build.due}/></label>
           <label>Approved by<Input disabled value={step.completed&&step.by?step.by:user}/></label></>:
         step.id==='builder'?<label>Builder<Select key={selectedBuilder} name="builder" defaultValue={selectedBuilder} required><option disabled value="">Select a builder…</option>{build.builder&&!builders.some(b=>b.id===selectedBuilder)&&<option value={selectedBuilder}>{build.builder} (previous assignment)</option>}{builders.map(b=><option key={b.id} value={b.id}>{b.first} {b.last}{b.abbreviation?' · '+b.abbreviation:''}</option>)}</Select></label>:
-        step.id==='inspection'?<><label>Builder<Input readOnly value={build.builder||'Unassigned'}/></label>
-          <label>Inspected by<Input name="by" required pattern=".*\S.*" defaultValue={step.by} disabled={!!step.completed}/></label><Inspection rows={rows} locked={!!step.completed} onChange={findings=>update({findings})}/></>:
+        step.id==='inspection'?<><Inspection rows={rows} locked={false} onChange={next=>update({findings:next})}/><label>Builder<Input readOnly value={build.builder||'Unassigned'}/></label>
+          <label>Inspected by<Input name="by" required pattern=".*\S.*" defaultValue={step.by||user}/></label></>:
+        productionStep?<label>Completed by<Input name="by" required pattern=".*\S.*" defaultValue={step.by||user}/></label>:
         <div className="full-width serial-fields"><label>Scheduled For<Input type="datetime-local" name="scheduled" required={step.id==='serial'} defaultValue={step.scheduled}/></label>
           <label>Completed On<Input type="datetime-local" name="completed" required={step.id==='serial'} defaultValue={step.completed}/></label>
           <label>Completed By<Input name="by" required={step.id==='serial'} pattern={step.id==='serial'?'.*\\S.*':undefined} defaultValue={step.by}/></label></div>}
         {!['builder','inspection'].includes(step.id)&&<label className="full-width">Notes<Textarea rows={3} name="note" defaultValue={step.note}/></label>}
-        <div className="full-width build-end">{step.id==='inspection'&&pending&&!step.completed&&<small>Review each item to complete inspection.</small>}{(step.id!=='inspection'||!step.completed)&&<Btn disabled={step.id==='inspection'&&pending}>{step.id==='approval'?(step.completed?'Save changes':'Approve Build'):step.id==='builder'?'Assign Builder':step.id==='inspection'?(step.completed?'Save changes':'Complete inspection'):'Save'}</Btn>}</div>
-      </form></>}</section>}</div>{notice&&<div className="build-toast" role="status">{notice}</div>}</main></div>
+        <div className="full-width build-end">{entry.completed&&<Btn type="button" variant="outline" onClick={()=>navigate('closed')}>Cancel</Btn>}{!entry.completed&&entry.id!=='inspection'&&<button type="button" className="step-secondary" onClick={()=>update({skipped:true,completed:localTime(),by:user,blocked:''})}>Skip</button>}{step.id==='inspection'&&pending&&!step.completed&&<small> {rows.some(r=>r.result==='defects')?'Send failed work back to the crew for correction.':'Pass each item to complete inspection.'}</small>}{step.id==='inspection'&&!step.completed&&<Btn type="button" variant="outline" aria-expanded={rework} onClick={()=>setRework(!rework)}>Send back to crew</Btn>}{<Btn disabled={!!entry.blocked||(step.id==='inspection'&&pending)}>{entry.completed?'Save':entry.id==='inspection'?'Pass QC':'Complete Step'}</Btn>}</div>
+      </form></fieldset>      {entry.id==='inspection'&&canInspect&&!entry.completed&&rework&&<form className="crew-task" onSubmit={e=>{
+        e.preventDefault();const data=new FormData(e.currentTarget), reason=String(data.get('reason')).trim()
+        if(!reason)return
+        setBuild({...build,steps:build.steps.map(s=>s.id===data.get('target')?{...s,completed:'',skipped:false,by:'',started:'',note:'QC rework · '+reason}:s.id==='inspection'?{...s,findings:s.findings?.map(f=>({...f,result:'pending',count:0,points:null}))}:s)})
+        setRework(false);navigate(String(data.get('target')))
+      }}><label>Step to redo<Select required name="target">{build.steps.filter(crewStep).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</Select></label><label>What needs fixing?<Textarea name="reason" required/></label><Btn>Return for rework</Btn></form>}
+</>}</div>}</section>})}</div></div>{notice&&<div className="build-toast" role="status">{notice}</div>}</main></div>
 }
